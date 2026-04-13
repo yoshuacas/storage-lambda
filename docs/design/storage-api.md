@@ -76,7 +76,7 @@ const { data: { signedUrl } } = await supabase.storage
   .from('avatars')
   .createSignedUrl('profile.jpg', 3600);
 
-// Signed upload URL (direct-to-S3, no size limit)
+// Signed upload URL (no auth header needed on upload)
 const { data: { signedUrl, token } } = await supabase
   .storage.from('avatars')
   .createSignedUploadUrl('large-video.mp4');
@@ -108,6 +108,7 @@ All paths are prefixed with `/storage/v1`.
 
 ```
 POST /storage/v1/object/:bucketName/*path
+PUT  /storage/v1/object/:bucketName/*path
 ```
 
 Supabase uses POST for creating new objects and PUT
@@ -208,7 +209,11 @@ implement, but we accept the path for compatibility).
 
 The presigned URL embeds a dynamic TTL calculated
 from the file size. The supabase-js client follows
-the redirect transparently.
+the redirect transparently. When the `download`
+query parameter is present, the presigned URL
+includes `response-content-disposition=attachment`
+(with optional filename) so S3 serves the file as
+a download rather than inline.
 
 **Validation rules:**
 
@@ -320,7 +325,7 @@ POST /storage/v1/object/list/:bucketName
     "id": "uuid",
     "updated_at": "2024-01-01T00:00:00Z",
     "created_at": "2024-01-01T00:00:00Z",
-    "last_accessed_at": "2024-01-01T00:00:00Z",
+    "last_accessed_at": null,
     "metadata": {
       "eTag": "\"abc123\"",
       "size": 12345,
@@ -333,6 +338,16 @@ POST /storage/v1/object/list/:bucketName
   }
 ]
 ```
+
+The `metadata` object contains S3 object metadata
+populated during upload. The `eTag`, `cacheControl`,
+`lastModified`, `contentLength`, and `httpStatusCode`
+fields match Supabase's format (which exposes S3
+HeadObject response fields). We store `size_bytes`,
+`content_type`, and `cache_control` in the database
+and construct the metadata object from these columns
+at query time, adding the `eTag` from S3 if
+available.
 
 Folder entries (virtual prefixes) return `null` for
 `id`, `updated_at`, `created_at`, `last_accessed_at`,
@@ -561,10 +576,16 @@ effectively create new objects.
 
 ```
 GET /storage/v1/object/info/authenticated/:bucketName/*path
+GET /storage/v1/object/info/public/:bucketName/*path
 ```
 
+The `/authenticated/` path requires a valid JWT and
+Cedar policy check. The `/public/` path requires no
+auth but the bucket must be public.
+
 **Request:**
-- Headers: `authorization: Bearer <jwt>` (required)
+- Headers: `authorization: Bearer <jwt>` (required
+  for authenticated path only)
 
 **Response (200):**
 ```json
@@ -574,11 +595,23 @@ GET /storage/v1/object/info/authenticated/:bucketName/*path
   "version": "1",
   "size": 12345,
   "content_type": "image/jpeg",
-  "metadata": {},
+  "user_metadata": {},
+  "metadata": {
+    "eTag": "\"abc123\"",
+    "size": 12345,
+    "mimetype": "image/jpeg",
+    "cacheControl": "max-age=3600"
+  },
   "created_at": "2024-01-01T00:00:00Z",
   "updated_at": "2024-01-01T00:00:00Z"
 }
 ```
+
+The `version` field is always `"1"` since we do
+not use S3 versioning. The `user_metadata` field
+is the custom metadata passed via `x-metadata` on
+upload. The `metadata` object contains S3-derived
+system metadata (same fields as list response).
 
 #### Object Metadata via HEAD
 
@@ -747,6 +780,12 @@ All errors follow this shape:
 
 The `statusCode` field is a string (matching
 Supabase's format), and the HTTP status code matches.
+Supabase's newer storage server also returns a `code`
+field (error code enum) in addition to `error`
+(human-readable name). For v1, we include `error`
+only. The supabase-js client does not read the `code`
+field from storage error responses, so omitting it
+does not break compatibility.
 
 ### Intentionally Not Implemented
 
@@ -818,6 +857,14 @@ handler, the trigger upserts (no-op update). If
 the handler failed after S3 put but before DB write,
 the trigger catches the orphan.
 
+**Race condition note:** The trigger could fire and
+insert the metadata row before the handler writes
+it (S3 events can be fast). Both the handler and
+trigger must use `ON CONFLICT (bucket_id, name) DO
+UPDATE` for their inserts. This makes the race
+harmless — whichever runs second performs a no-op
+update.
+
 ### Download Strategy
 
 All downloads redirect to presigned GET URLs.
@@ -853,7 +900,11 @@ and metadata in the same request.
 4. Return deleted object metadata.
 
 The `s3:ObjectRemoved` event fires as a safety net
-but metadata is already gone.
+but metadata is already gone. If step 3 fails after
+step 2 succeeds, the S3 objects are deleted but
+metadata rows remain orphaned. The `ObjectRemoved`
+trigger handles this — it deletes metadata by S3
+key, cleaning up the orphans.
 
 ### S3 Event Trigger
 
@@ -896,7 +947,8 @@ decoded with `decodeURIComponent()`.
 ### Database Schema
 
 Two tables, DSQL-compatible (TEXT PKs, no foreign
-keys, no triggers):
+keys, no triggers, no JSONB or array column types —
+DSQL supports these only at query runtime):
 
 ```sql
 CREATE TABLE IF NOT EXISTS _storage_buckets (
@@ -904,7 +956,7 @@ CREATE TABLE IF NOT EXISTS _storage_buckets (
   name TEXT UNIQUE NOT NULL,
   public BOOLEAN DEFAULT FALSE,
   file_size_limit BIGINT,
-  allowed_mime_types TEXT[],
+  allowed_mime_types TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -918,7 +970,8 @@ CREATE TABLE IF NOT EXISTS _storage_objects (
   owner_id TEXT,
   content_type TEXT,
   size_bytes BIGINT,
-  metadata TEXT DEFAULT '{}',
+  cache_control TEXT,
+  user_metadata TEXT DEFAULT '{}',
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW(),
   UNIQUE(bucket_id, name)
@@ -937,18 +990,30 @@ CREATE INDEX ASYNC IF NOT EXISTS
 
 **Column notes:**
 
+- `_storage_buckets.allowed_mime_types`: Stored as
+  `TEXT` (JSON array string, e.g.,
+  `'["image/jpeg","image/png"]'`) for DSQL
+  compatibility — DSQL does not support `TEXT[]` as
+  a stored column type. Parse with
+  `JSON.parse(allowed_mime_types)` in application
+  code, or use `allowed_mime_types::jsonb` in SQL.
+  The API accepts and returns a JSON array of strings.
 - `_storage_objects.name`: The user-visible path
   (e.g., `folder/profile.jpg`). Used for list,
   lookup, and display.
 - `_storage_objects.key`: The actual S3 object key
   (e.g., `avatars/user-uuid/obj-uuid.jpg`). Never
   exposed to clients.
-- `_storage_objects.metadata`: Custom user metadata
-  passed via `x-metadata` header (base64 JSON).
-  Stored as `TEXT` (not `JSONB`) for DSQL
+- `_storage_objects.cache_control`: The
+  `Cache-Control` header value from the upload
+  request. Used to populate the `cacheControl` field
+  in list response metadata.
+- `_storage_objects.user_metadata`: Custom user
+  metadata passed via `x-metadata` header (base64
+  JSON). Stored as `TEXT` (not `JSONB`) for DSQL
   compatibility — DSQL supports JSON/JSONB only at
   query runtime, not as a stored column type. Use
-  `metadata::jsonb` to cast when querying. On
+  `user_metadata::jsonb` to cast when querying. On
   standard PostgreSQL this works identically.
 - `UNIQUE(bucket_id, name)`: Prevents duplicate
   paths within a bucket. Upsert uses this
@@ -1005,6 +1070,11 @@ own IAM role scoped to the specific S3 bucket:
     - arn:aws:s3:::${BucketName}
     - arn:aws:s3:::${BucketName}/*
 ```
+
+The StorageTrigger Lambda needs a separate IAM role
+with `s3:GetObject` (for `HeadObject` calls during
+reconciliation) scoped to the same bucket. It does
+not need `s3:PutObject` or `s3:DeleteObject`.
 
 **S3 bucket policy:** Denies all access except from
 the Lambda execution role:
@@ -1077,7 +1147,7 @@ src/
 ├── router.mjs             # /storage/v1/* route matching
 ├── objects/
 │   ├── upload.mjs         # POST/PUT /object/:bucket/*
-│   ├── download.mjs       # GET /object/authenticated|public/:bucket/*
+│   ├── download.mjs       # GET /object[/authenticated|/public]/:bucket/*
 │   ├── delete.mjs         # DELETE /object/:bucket
 │   ├── list.mjs           # POST /object/list/:bucket
 │   ├── move.mjs           # POST /object/move
@@ -1122,10 +1192,12 @@ data or binary body. Validates bucket constraints.
 Generates UUID key. Calls S3 PutObject. Writes
 metadata. Returns `{Id, Key}`.
 
-**`src/objects/download.mjs`** — Handles
-authenticated and public download paths. Looks up
-S3 key. Generates presigned GET URL with dynamic
-TTL. Returns 302 redirect.
+**`src/objects/download.mjs`** — Handles all three
+download paths (`/object/:bucket/*`,
+`/object/authenticated/:bucket/*`, and
+`/object/public/:bucket/*`). Looks up S3 key.
+Generates presigned GET URL with dynamic TTL.
+Returns 302 redirect.
 
 **`src/objects/delete.mjs`** — Parses `prefixes`
 array from body. Looks up S3 keys. Calls S3
@@ -1252,23 +1324,35 @@ Integration tests run against real S3 and
 PostgreSQL (local or test instances).
 
 **`test/integration/upload.test.mjs`:**
-- Upload file, verify S3 object exists with
-  correct content
+- POST upload creates new object, verify S3 object
+  exists with correct content
+- PUT upload upserts object (always overwrites)
+- POST upload with `x-upsert: true` header
+  overwrites existing object
 - Upload with MD5 checksum, verify integrity
 - Upload to non-existent bucket returns 404
 - Upload exceeding size limit returns 413
 - Upload with wrong MIME type returns 415
-- Upload duplicate without upsert returns 409
-- Upload duplicate with upsert succeeds
+- POST upload duplicate without upsert returns 409
+- Response `Key` field is `{bucket}/{path}` format
+  (not the internal UUID-based S3 key)
 
 **`test/integration/download.test.mjs`:**
-- Download returns 302 redirect to valid presigned
-  URL
+- Download via `/object/:bucket/*` returns 302
+  redirect to valid presigned URL (this is the path
+  supabase-js `download()` uses)
+- Download via `/object/authenticated/:bucket/*`
+  also returns 302 (alternative path)
 - Follow redirect, verify file content matches
 - Download from public bucket without auth succeeds
+  (via `/object/public/:bucket/*`)
 - Download from private bucket without auth returns
   403
 - Download non-existent object returns 404
+- Download with `?download` query param sets
+  Content-Disposition: attachment on presigned URL
+- Download with `?download=custom.pdf` sets custom
+  filename in Content-Disposition
 
 **`test/integration/delete.test.mjs`:**
 - Delete file, verify removed from S3 and metadata
@@ -1332,7 +1416,7 @@ PostgreSQL (local or test instances).
    `_storage_objects` and `_storage_buckets` CRUD.
 3. **S3 layer** — S3 client, PutObject with MD5,
    presigned GET URLs, DeleteObjects.
-4. **Upload endpoint** — PUT `/object/:bucket/*`
+4. **Upload endpoint** — POST/PUT `/object/:bucket/*`
    with validation, S3 put, metadata write.
 5. **Download endpoints** — GET authenticated and
    public paths with presigned URL redirect.
