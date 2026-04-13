@@ -17,27 +17,14 @@ describe('Router', () => {
   const deps = { pool: null, s3Client: null, bucketName: 'test', cedarEvaluator: null };
 
   describe('route mapping', () => {
-    // Object routes still using stubs — verify 501 + handler name
-    const stubCases = [
-      ['GET', '/object/info/authenticated/my-bucket/file.jpg', 'info'],
-      ['GET', '/object/info/public/my-bucket/file.jpg', 'info'],
-      ['HEAD', '/object/public/my-bucket/file.jpg', 'head'],
-      ['HEAD', '/object/authenticated/my-bucket/file.jpg', 'head'],
-      ['HEAD', '/object/my-bucket/file.jpg', 'head'],
-    ];
-
-    for (const [method, path, handlerName] of stubCases) {
-      it(`${method} ${path} -> ${handlerName}`, async () => {
-        const res = await route(event(method, path), deps);
-        assert.equal(res.statusCode, 501);
-        const body = JSON.parse(res.body);
-        assert.equal(body.handler, handlerName);
-      });
-    }
-
     // Real handlers — verify the route matches
     // (handler runs but may throw due to null pool; that is not a 404)
     const realHandlerCases = [
+      ['GET', '/object/info/authenticated/my-bucket/file.jpg'],
+      ['GET', '/object/info/public/my-bucket/file.jpg'],
+      ['HEAD', '/object/public/my-bucket/file.jpg'],
+      ['HEAD', '/object/authenticated/my-bucket/file.jpg'],
+      ['HEAD', '/object/my-bucket/file.jpg'],
       ['GET', '/object/public/my-bucket/file.jpg'],
       ['GET', '/object/authenticated/my-bucket/file.jpg'],
       ['GET', '/object/my-bucket/file.jpg'],
@@ -91,7 +78,17 @@ describe('Router', () => {
   });
 
   it('non-OPTIONS responses include CORS origin header', async () => {
-    const res = await route(event('GET', '/object/info/authenticated/my-bucket/file.jpg'), deps);
+    // Use a mock pool so the info handler can execute and return
+    const mockPool = {
+      query: async () => ({
+        rows: [{
+          id: 'test', name: 'my-bucket', public: false,
+          file_size_limit: null, allowed_mime_types: null,
+        }],
+      }),
+    };
+    const mockDeps = { ...deps, pool: mockPool };
+    const res = await route(event('GET', '/bucket/my-bucket'), mockDeps);
     assert.equal(res.headers['Access-Control-Allow-Origin'], '*');
   });
 });

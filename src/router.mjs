@@ -13,6 +13,7 @@ import { handleDelete } from './objects/delete.mjs';
 import { handleList } from './objects/list.mjs';
 import { handleMove } from './objects/move.mjs';
 import { handleCopy } from './objects/copy.mjs';
+import { handleInfo, handleHead } from './objects/info.mjs';
 import {
   handleSign,
   handleSignBatch,
@@ -49,16 +50,16 @@ const ROUTES = [
   { method: 'PUT', pattern: '/object/upload/sign/:bucket/(.*)', handler: handleUploadViaSigned },
 
   // Object info
-  { method: 'GET', pattern: '/object/info/authenticated/:bucket/(.*)', handler: stub('info') },
-  { method: 'GET', pattern: '/object/info/public/:bucket/(.*)', handler: stub('info') },
+  { method: 'GET', pattern: '/object/info/authenticated/:bucket/(.*)', handler: handleInfo },
+  { method: 'GET', pattern: '/object/info/public/:bucket/(.*)', handler: (e, d) => handleInfo(e, { ...d, params: { ...d.params, isPublic: true } }) },
 
   // Download — specific access modes before generic
   { method: 'GET', pattern: '/object/public/:bucket/(.*)', handler: (e, d) => handleDownload(e, { ...d, params: { ...d.params, isPublic: true } }) },
   { method: 'GET', pattern: '/object/authenticated/:bucket/(.*)', handler: handleDownload },
 
   // HEAD — specific access modes before generic
-  { method: 'HEAD', pattern: '/object/public/:bucket/(.*)', handler: stub('head') },
-  { method: 'HEAD', pattern: '/object/authenticated/:bucket/(.*)', handler: stub('head') },
+  { method: 'HEAD', pattern: '/object/public/:bucket/(.*)', handler: (e, d) => handleHead(e, { ...d, params: { ...d.params, isPublic: true } }) },
+  { method: 'HEAD', pattern: '/object/authenticated/:bucket/(.*)', handler: handleHead },
 
   // Sign — single (with path) before batch (no path)
   { method: 'POST', pattern: '/object/sign/:bucket/(.*)', handler: handleSign },
@@ -82,7 +83,7 @@ const ROUTES = [
   { method: 'GET', pattern: '/object/:bucket/(.*)', handler: handleDownload },
 
   // HEAD — generic
-  { method: 'HEAD', pattern: '/object/:bucket/(.*)', handler: stub('head') },
+  { method: 'HEAD', pattern: '/object/:bucket/(.*)', handler: handleHead },
 
   // Bucket CRUD
   { method: 'POST', pattern: '/bucket/:id/empty', handler: emptyBucket },
