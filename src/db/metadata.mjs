@@ -136,7 +136,7 @@ export async function listByPrefix(pool, bucket_id, {
     `bucket_id = $1`,
     `name LIKE $2`,
     // Exclude objects in sub-folders: no '/' after prefix
-    `strpos(substring(name FROM $3), '/') = 0`,
+    `strpos(substring(name FROM $3::int), '/') = 0`,
   ];
   const fileValues = [bucket_id, likePattern, prefix.length + 1];
   let fileIdx = 4;
@@ -167,7 +167,7 @@ export async function listByPrefix(pool, bucket_id, {
     `bucket_id = $1`,
     `name LIKE $2`,
     // Only objects in sub-folders: have a '/' after prefix
-    `strpos(substring(name FROM $3), '/') > 0`,
+    `strpos(substring(name FROM $3::int), '/') > 0`,
   ];
 
   if (search) {
@@ -179,8 +179,8 @@ export async function listByPrefix(pool, bucket_id, {
   const folderQuery =
     `SELECT DISTINCT
        substring(
-         substring(name FROM $3)
-         FOR strpos(substring(name FROM $3), '/')
+         substring(name FROM $3::int)
+         FOR strpos(substring(name FROM $3::int), '/')
        ) AS folder_name
      FROM _storage_objects
      WHERE ${folderConditions.join(' AND ')}

@@ -7,6 +7,8 @@ import {
   emptyBucket,
   listBuckets,
 } from './buckets/handler.mjs';
+import { handleUpload } from './objects/upload.mjs';
+import { handleList } from './objects/list.mjs';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -53,7 +55,7 @@ const ROUTES = [
   { method: 'POST', pattern: '/object/sign/:bucket', handler: stub('signBatch') },
 
   // List
-  { method: 'POST', pattern: '/object/list/:bucket', handler: stub('list') },
+  { method: 'POST', pattern: '/object/list/:bucket', handler: handleList },
 
   // Move / Copy
   { method: 'POST', pattern: '/object/move', handler: stub('move') },
@@ -63,8 +65,8 @@ const ROUTES = [
   { method: 'DELETE', pattern: '/object/:bucket', handler: stub('delete') },
 
   // Upload — generic (after all more-specific /object/ routes)
-  { method: 'POST', pattern: '/object/:bucket/(.*)', handler: stub('upload') },
-  { method: 'PUT', pattern: '/object/:bucket/(.*)', handler: stub('upload') },
+  { method: 'POST', pattern: '/object/:bucket/(.*)', handler: handleUpload },
+  { method: 'PUT', pattern: '/object/:bucket/(.*)', handler: handleUpload },
 
   // Download — generic (after specific access modes)
   { method: 'GET', pattern: '/object/:bucket/(.*)', handler: stub('download') },
@@ -83,9 +85,10 @@ const ROUTES = [
 
 // Compile route patterns into RegExp objects once at load time.
 const compiledRoutes = ROUTES.map((route) => {
-  // Convert :param to named groups
+  // Convert :param to named groups, and (.*) to a named path group
   let re = route.pattern
-    .replace(/:(\w+)/g, '(?<$1>[^/]+)');
+    .replace(/:(\w+)/g, '(?<$1>[^/]+)')
+    .replace('(.*)', '(?<path>.*)');
   return {
     method: route.method,
     regex: new RegExp(`^${re}$`),
@@ -124,10 +127,6 @@ export async function route(event, deps) {
     const match = path.match(compiled.regex);
     if (match) {
       const params = { ...match.groups };
-      // Wildcard path captured by (.*)
-      if (match[1] !== undefined) {
-        params.path = match[1];
-      }
       const result = await compiled.handler(event, { ...deps, params });
       // Attach CORS header to all non-OPTIONS responses
       result.headers = { 'Access-Control-Allow-Origin': '*', ...result.headers };

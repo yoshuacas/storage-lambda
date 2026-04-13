@@ -22,8 +22,8 @@ export function createStorage(config = {}) {
 
   function initialize() {
     if (initialized) return;
-    pool = createPool({ region });
-    s3Client = createS3Client(region);
+    pool = config.pool || createPool({ region });
+    s3Client = config.s3Client || createS3Client(region);
     initialized = true;
   }
 

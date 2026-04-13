@@ -2,6 +2,71 @@ import { createStorage } from '../../src/index.mjs';
 import { createPool } from '../../src/db/connection.mjs';
 
 /**
+ * In-memory S3 mock. Stores objects by key and supports
+ * PutObject, DeleteObjects, CopyObject, HeadObject.
+ */
+function createMockS3Client() {
+  const store = new Map();
+
+  return {
+    _store: store,
+    async send(command) {
+      const name = command.constructor?.name || command.name;
+
+      if (name === 'PutObjectCommand') {
+        const input = command.input;
+        store.set(input.Key, {
+          Body: input.Body,
+          ContentType: input.ContentType,
+          ContentMD5: input.ContentMD5,
+          Metadata: input.Metadata || {},
+        });
+        return {};
+      }
+
+      if (name === 'DeleteObjectsCommand') {
+        const input = command.input;
+        for (const obj of input.Delete.Objects) {
+          store.delete(obj.Key);
+        }
+        return { Deleted: input.Delete.Objects };
+      }
+
+      if (name === 'CopyObjectCommand') {
+        const input = command.input;
+        const sourceKey = input.CopySource.replace(
+          /^[^/]+\//, '',
+        );
+        const source = store.get(sourceKey);
+        if (source) {
+          store.set(input.Key, { ...source });
+        }
+        return {};
+      }
+
+      if (name === 'HeadObjectCommand') {
+        const input = command.input;
+        const obj = store.get(input.Key);
+        if (!obj) {
+          const err = new Error('NoSuchKey');
+          err.name = 'NotFound';
+          throw err;
+        }
+        return {
+          ContentType: obj.ContentType,
+          ContentLength: obj.Body?.length ?? 0,
+          ETag: '"mock-etag"',
+          LastModified: new Date(),
+          Metadata: obj.Metadata,
+        };
+      }
+
+      return {};
+    },
+  };
+}
+
+/**
  * Creates a test handler with default test config.
  * Returns { handler, triggerHandler, pool }.
  *
@@ -9,14 +74,17 @@ import { createPool } from '../../src/db/connection.mjs';
  * directly when handlers for other endpoints are stubs.
  */
 export function createTestHandler(opts = {}) {
+  const pool = createPool();
+  const s3Client = createMockS3Client();
   const config = {
     bucket: 'test-bucket',
     region: 'us-east-1',
+    pool,
+    s3Client,
     ...opts,
   };
   const storage = createStorage(config);
-  const pool = createPool();
-  return { ...storage, pool };
+  return { ...storage, pool, s3Client };
 }
 
 /**

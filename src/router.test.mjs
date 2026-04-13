@@ -17,10 +17,8 @@ describe('Router', () => {
   const deps = { pool: null, s3Client: null, bucketName: 'test', cedarEvaluator: null };
 
   describe('route mapping', () => {
-    // Object routes still use stubs — verify 501 + handler name
+    // Object routes still using stubs — verify 501 + handler name
     const stubCases = [
-      ['POST', '/object/my-bucket/path/to/file.jpg', 'upload'],
-      ['PUT', '/object/my-bucket/path/to/file.jpg', 'upload'],
       ['GET', '/object/public/my-bucket/file.jpg', 'download'],
       ['GET', '/object/authenticated/my-bucket/file.jpg', 'download'],
       ['GET', '/object/my-bucket/file.jpg', 'download'],
@@ -30,7 +28,6 @@ describe('Router', () => {
       ['HEAD', '/object/authenticated/my-bucket/file.jpg', 'head'],
       ['HEAD', '/object/my-bucket/file.jpg', 'head'],
       ['DELETE', '/object/my-bucket', 'delete'],
-      ['POST', '/object/list/my-bucket', 'list'],
       ['POST', '/object/sign/my-bucket/file.jpg', 'sign'],
       ['POST', '/object/sign/my-bucket', 'signBatch'],
       ['POST', '/object/upload/sign/my-bucket/file.jpg', 'createSignedUpload'],
@@ -48,9 +45,12 @@ describe('Router', () => {
       });
     }
 
-    // Bucket routes use real handlers — verify the route matches
+    // Real handlers — verify the route matches
     // (handler runs but may throw due to null pool; that is not a 404)
-    const bucketCases = [
+    const realHandlerCases = [
+      ['POST', '/object/my-bucket/path/to/file.jpg'],
+      ['PUT', '/object/my-bucket/path/to/file.jpg'],
+      ['POST', '/object/list/my-bucket'],
       ['GET', '/bucket'],
       ['POST', '/bucket'],
       ['GET', '/bucket/my-bucket'],
@@ -59,8 +59,8 @@ describe('Router', () => {
       ['POST', '/bucket/my-bucket/empty'],
     ];
 
-    for (const [method, path] of bucketCases) {
-      it(`${method} ${path} -> bucket handler`, async () => {
+    for (const [method, path] of realHandlerCases) {
+      it(`${method} ${path} -> real handler`, async () => {
         try {
           await route(event(method, path), deps);
         } catch (err) {
@@ -91,7 +91,7 @@ describe('Router', () => {
   });
 
   it('non-OPTIONS responses include CORS origin header', async () => {
-    const res = await route(event('POST', '/object/list/my-bucket'), deps);
+    const res = await route(event('POST', '/object/move'), deps);
     assert.equal(res.headers['Access-Control-Allow-Origin'], '*');
   });
 });
