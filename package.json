@@ -1,0 +1,33 @@
+{
+  "name": "storage-lambda",
+  "version": "0.1.0",
+  "description": "Supabase-compatible file storage API on S3 for AWS Lambda",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yoshuacas/storage-lambda.git"
+  },
+  "keywords": [
+    "supabase",
+    "storage",
+    "s3",
+    "lambda",
+    "serverless",
+    "presigned-urls",
+    "supabase-compatible"
+  ],
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.0.0",
+    "@aws-sdk/s3-request-presigner": "^3.0.0",
+    "@aws-sdk/dsql-signer": "^3.0.0",
+    "@cedar-policy/cedar-wasm": "^4.9.1",
+    "pg": "^8.13.0"
+  },
+  "scripts": {
+    "test": "node --test 'src/**/*.test.mjs'"
+  }
+}
