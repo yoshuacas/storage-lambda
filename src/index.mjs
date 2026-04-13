@@ -2,6 +2,7 @@ import { route } from './router.mjs';
 import { StorageError } from './shared/errors.mjs';
 import { createPool } from './db/connection.mjs';
 import { createS3Client } from './s3/client.mjs';
+import { createTriggerHandler } from './trigger/index.mjs';
 
 /**
  * Creates a storage API instance.
@@ -54,10 +55,9 @@ export function createStorage(config = {}) {
   };
 
   const triggerHandler = async (event) => {
-    return {
-      statusCode: 501,
-      body: JSON.stringify({ error: 'Not implemented' }),
-    };
+    initialize();
+    const handle = createTriggerHandler({ pool, s3Client });
+    return handle(event);
   };
 
   return { handler, triggerHandler };
