@@ -9,6 +9,7 @@ import {
 } from './buckets/handler.mjs';
 import { handleUpload } from './objects/upload.mjs';
 import { handleDownload } from './objects/download.mjs';
+import { handleDelete } from './objects/delete.mjs';
 import { handleList } from './objects/list.mjs';
 
 const CORS_HEADERS = {
@@ -63,7 +64,7 @@ const ROUTES = [
   { method: 'POST', pattern: '/object/copy', handler: stub('copy') },
 
   // Delete (no wildcard path — bucket only)
-  { method: 'DELETE', pattern: '/object/:bucket', handler: stub('delete') },
+  { method: 'DELETE', pattern: '/object/:bucket', handler: handleDelete },
 
   // Upload — generic (after all more-specific /object/ routes)
   { method: 'POST', pattern: '/object/:bucket/(.*)', handler: handleUpload },
