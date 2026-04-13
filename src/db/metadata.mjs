@@ -106,36 +106,24 @@ export async function getKeysByBucket(pool, bucket_id) {
   return rows.map((r) => r.key);
 }
 
-const ALLOWED_SORT_COLUMNS = new Set([
-  'name', 'updated_at', 'created_at', 'last_accessed_at',
-]);
-
-const ALLOWED_SORT_ORDERS = new Set(['asc', 'desc']);
-
 /**
- * Lists objects by prefix with pagination, sorting, and
- * optional search. Returns both file rows and virtual
- * folder entries at the current prefix depth.
+ * Lists objects by prefix with optional search filter.
+ * Returns { folders, files } separately so the caller
+ * can transform, sort, and paginate the combined result.
+ *
+ * folders: rows with { folder_name } (no trailing slash).
+ * files: raw _storage_objects rows.
  */
 export async function listByPrefix(pool, bucket_id, {
-  prefix = '', limit = 100, offset = 0,
-  sortBy = { column: 'name', order: 'asc' },
-  search,
+  prefix = '', search,
 } = {}) {
-  const col = ALLOWED_SORT_COLUMNS.has(sortBy.column)
-    ? sortBy.column
-    : 'name';
-  const order = ALLOWED_SORT_ORDERS.has(sortBy.order)
-    ? sortBy.order
-    : 'asc';
+  const likePattern = prefix + '%';
 
   // Files: objects whose name starts with the prefix and
   // have no further '/' after the prefix (direct children).
-  const likePattern = prefix + '%';
   const fileConditions = [
     `bucket_id = $1`,
     `name LIKE $2`,
-    // Exclude objects in sub-folders: no '/' after prefix
     `strpos(substring(name FROM $3::int), '/') = 0`,
   ];
   const fileValues = [bucket_id, likePattern, prefix.length + 1];
@@ -150,25 +138,22 @@ export async function listByPrefix(pool, bucket_id, {
   const fileQuery =
     `SELECT ${COLUMNS}
      FROM _storage_objects
-     WHERE ${fileConditions.join(' AND ')}
-     ORDER BY ${col} ${order}
-     LIMIT $${fileIdx} OFFSET $${fileIdx + 1}`;
-  fileValues.push(limit, offset);
+     WHERE ${fileConditions.join(' AND ')}`;
 
   const { rows: files } = await pool.query(
     fileQuery, fileValues,
   );
 
   // Folders: distinct next-level directory names within
-  // the prefix.
-  const folderValues = [bucket_id, likePattern, prefix.length + 1];
-  let folderIdx = 4;
+  // the prefix. The substring length excludes the trailing
+  // slash (strpos - 1).
   const folderConditions = [
     `bucket_id = $1`,
     `name LIKE $2`,
-    // Only objects in sub-folders: have a '/' after prefix
     `strpos(substring(name FROM $3::int), '/') > 0`,
   ];
+  const folderValues = [bucket_id, likePattern, prefix.length + 1];
+  let folderIdx = 4;
 
   if (search) {
     folderConditions.push(`name ILIKE $${folderIdx}`);
@@ -180,24 +165,15 @@ export async function listByPrefix(pool, bucket_id, {
     `SELECT DISTINCT
        substring(
          substring(name FROM $3::int)
-         FOR strpos(substring(name FROM $3::int), '/')
+         FOR strpos(substring(name FROM $3::int), '/') - 1
        ) AS folder_name
      FROM _storage_objects
      WHERE ${folderConditions.join(' AND ')}
      ORDER BY folder_name`;
 
-  const { rows: folderRows } = await pool.query(
+  const { rows: folders } = await pool.query(
     folderQuery, folderValues,
   );
 
-  const folders = folderRows.map((r) => ({
-    id: null,
-    name: r.folder_name,
-    updated_at: null,
-    created_at: null,
-    last_accessed_at: null,
-    metadata: null,
-  }));
-
-  return [...folders, ...files];
+  return { folders, files };
 }

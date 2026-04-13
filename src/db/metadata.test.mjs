@@ -162,22 +162,16 @@ describe('metadata.mjs', () => {
 
       const result = await listByPrefix(pool, 'avatars', {
         prefix: 'folder/',
-        limit: 50,
-        offset: 10,
       });
 
       // File query
       const fileCall = pool.calls[0];
       assert.ok(fileCall.text.includes('bucket_id = $1'));
       assert.ok(fileCall.text.includes('name LIKE $2'));
-      assert.ok(fileCall.text.includes('LIMIT'));
-      assert.ok(fileCall.text.includes('OFFSET'));
       assert.strictEqual(fileCall.params[0], 'avatars');
       assert.strictEqual(fileCall.params[1], 'folder/%');
       // prefix length + 1 for substring start
       assert.strictEqual(fileCall.params[2], 8);
-      assert.strictEqual(fileCall.params[3], 50);
-      assert.strictEqual(fileCall.params[4], 10);
 
       // Folder query
       const folderCall = pool.calls[1];
@@ -185,7 +179,7 @@ describe('metadata.mjs', () => {
       assert.ok(folderCall.text.includes('bucket_id = $1'));
       assert.ok(folderCall.text.includes('name LIKE $2'));
 
-      assert.ok(result.length >= 1);
+      assert.ok(result.files.length >= 1);
     });
 
     it('includes search ILIKE filter', async () => {
@@ -211,7 +205,7 @@ describe('metadata.mjs', () => {
       assert.ok(folderCall.params.includes('%profile%'));
     });
 
-    it('uses default sort and pagination', async () => {
+    it('returns { folders, files } with defaults', async () => {
       const pool = {
         calls: [],
         query: async (text, params) => {
@@ -220,53 +214,16 @@ describe('metadata.mjs', () => {
         },
       };
 
-      await listByPrefix(pool, 'avatars');
+      const result = await listByPrefix(pool, 'avatars');
 
+      assert.ok(Array.isArray(result.folders));
+      assert.ok(Array.isArray(result.files));
+      // Default prefix is ''
       const fileCall = pool.calls[0];
-      assert.ok(fileCall.text.includes('ORDER BY name asc'));
-      // Default limit=100, offset=0
-      assert.ok(fileCall.params.includes(100));
-      assert.ok(fileCall.params.includes(0));
+      assert.strictEqual(fileCall.params[1], '%');
     });
 
-    it('validates sortBy column and order', async () => {
-      const pool = {
-        calls: [],
-        query: async (text, params) => {
-          pool.calls.push({ text, params });
-          return { rows: [], rowCount: 0 };
-        },
-      };
-
-      await listByPrefix(pool, 'avatars', {
-        sortBy: { column: 'DROP TABLE', order: 'DESC; --' },
-      });
-
-      const fileCall = pool.calls[0];
-      // Should fall back to safe defaults
-      assert.ok(fileCall.text.includes('ORDER BY name asc'));
-    });
-
-    it('accepts valid sortBy values', async () => {
-      const pool = {
-        calls: [],
-        query: async (text, params) => {
-          pool.calls.push({ text, params });
-          return { rows: [], rowCount: 0 };
-        },
-      };
-
-      await listByPrefix(pool, 'avatars', {
-        sortBy: { column: 'updated_at', order: 'desc' },
-      });
-
-      const fileCall = pool.calls[0];
-      assert.ok(
-        fileCall.text.includes('ORDER BY updated_at desc'),
-      );
-    });
-
-    it('returns folders with null metadata fields', async () => {
+    it('returns raw folder rows with folder_name', async () => {
       let callCount = 0;
       const pool = {
         calls: [],
@@ -277,7 +234,7 @@ describe('metadata.mjs', () => {
             return { rows: [], rowCount: 0 };
           }
           return {
-            rows: [{ folder_name: 'subfolder/' }],
+            rows: [{ folder_name: 'subfolder' }],
             rowCount: 1,
           };
         },
@@ -287,13 +244,9 @@ describe('metadata.mjs', () => {
         prefix: 'parent/',
       });
 
-      assert.strictEqual(result.length, 1);
-      assert.strictEqual(result[0].id, null);
-      assert.strictEqual(result[0].name, 'subfolder/');
-      assert.strictEqual(result[0].metadata, null);
-      assert.strictEqual(result[0].updated_at, null);
-      assert.strictEqual(result[0].created_at, null);
-      assert.strictEqual(result[0].last_accessed_at, null);
+      assert.strictEqual(result.folders.length, 1);
+      assert.strictEqual(result.folders[0].folder_name, 'subfolder');
+      assert.strictEqual(result.files.length, 0);
     });
 
     it('no string interpolation of user input', async () => {
