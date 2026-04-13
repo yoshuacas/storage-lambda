@@ -8,6 +8,7 @@ import {
   listBuckets,
 } from './buckets/handler.mjs';
 import { handleUpload } from './objects/upload.mjs';
+import { handleDownload } from './objects/download.mjs';
 import { handleList } from './objects/list.mjs';
 
 const CORS_HEADERS = {
@@ -43,8 +44,8 @@ const ROUTES = [
   { method: 'GET', pattern: '/object/info/public/:bucket/(.*)', handler: stub('info') },
 
   // Download — specific access modes before generic
-  { method: 'GET', pattern: '/object/public/:bucket/(.*)', handler: stub('download') },
-  { method: 'GET', pattern: '/object/authenticated/:bucket/(.*)', handler: stub('download') },
+  { method: 'GET', pattern: '/object/public/:bucket/(.*)', handler: (e, d) => handleDownload(e, { ...d, params: { ...d.params, isPublic: true } }) },
+  { method: 'GET', pattern: '/object/authenticated/:bucket/(.*)', handler: handleDownload },
 
   // HEAD — specific access modes before generic
   { method: 'HEAD', pattern: '/object/public/:bucket/(.*)', handler: stub('head') },
@@ -69,7 +70,7 @@ const ROUTES = [
   { method: 'PUT', pattern: '/object/:bucket/(.*)', handler: handleUpload },
 
   // Download — generic (after specific access modes)
-  { method: 'GET', pattern: '/object/:bucket/(.*)', handler: stub('download') },
+  { method: 'GET', pattern: '/object/:bucket/(.*)', handler: handleDownload },
 
   // HEAD — generic
   { method: 'HEAD', pattern: '/object/:bucket/(.*)', handler: stub('head') },

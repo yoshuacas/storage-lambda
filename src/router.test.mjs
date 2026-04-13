@@ -19,9 +19,6 @@ describe('Router', () => {
   describe('route mapping', () => {
     // Object routes still using stubs — verify 501 + handler name
     const stubCases = [
-      ['GET', '/object/public/my-bucket/file.jpg', 'download'],
-      ['GET', '/object/authenticated/my-bucket/file.jpg', 'download'],
-      ['GET', '/object/my-bucket/file.jpg', 'download'],
       ['GET', '/object/info/authenticated/my-bucket/file.jpg', 'info'],
       ['GET', '/object/info/public/my-bucket/file.jpg', 'info'],
       ['HEAD', '/object/public/my-bucket/file.jpg', 'head'],
@@ -48,6 +45,9 @@ describe('Router', () => {
     // Real handlers — verify the route matches
     // (handler runs but may throw due to null pool; that is not a 404)
     const realHandlerCases = [
+      ['GET', '/object/public/my-bucket/file.jpg'],
+      ['GET', '/object/authenticated/my-bucket/file.jpg'],
+      ['GET', '/object/my-bucket/file.jpg'],
       ['POST', '/object/my-bucket/path/to/file.jpg'],
       ['PUT', '/object/my-bucket/path/to/file.jpg'],
       ['POST', '/object/list/my-bucket'],

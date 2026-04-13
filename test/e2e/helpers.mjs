@@ -1,69 +1,80 @@
+import { S3Client } from '@aws-sdk/client-s3';
 import { createStorage } from '../../src/index.mjs';
 import { createPool } from '../../src/db/connection.mjs';
 
 /**
- * In-memory S3 mock. Stores objects by key and supports
- * PutObject, DeleteObjects, CopyObject, HeadObject.
+ * In-memory S3 mock backed by a real S3Client instance.
+ * Uses real credentials/region so that getSignedUrl()
+ * from @aws-sdk/s3-request-presigner works, but
+ * intercepts send() to use an in-memory store.
  */
 function createMockS3Client() {
   const store = new Map();
 
-  return {
-    _store: store,
-    async send(command) {
-      const name = command.constructor?.name || command.name;
-
-      if (name === 'PutObjectCommand') {
-        const input = command.input;
-        store.set(input.Key, {
-          Body: input.Body,
-          ContentType: input.ContentType,
-          ContentMD5: input.ContentMD5,
-          Metadata: input.Metadata || {},
-        });
-        return {};
-      }
-
-      if (name === 'DeleteObjectsCommand') {
-        const input = command.input;
-        for (const obj of input.Delete.Objects) {
-          store.delete(obj.Key);
-        }
-        return { Deleted: input.Delete.Objects };
-      }
-
-      if (name === 'CopyObjectCommand') {
-        const input = command.input;
-        const sourceKey = input.CopySource.replace(
-          /^[^/]+\//, '',
-        );
-        const source = store.get(sourceKey);
-        if (source) {
-          store.set(input.Key, { ...source });
-        }
-        return {};
-      }
-
-      if (name === 'HeadObjectCommand') {
-        const input = command.input;
-        const obj = store.get(input.Key);
-        if (!obj) {
-          const err = new Error('NoSuchKey');
-          err.name = 'NotFound';
-          throw err;
-        }
-        return {
-          ContentType: obj.ContentType,
-          ContentLength: obj.Body?.length ?? 0,
-          ETag: '"mock-etag"',
-          LastModified: new Date(),
-          Metadata: obj.Metadata,
-        };
-      }
-
-      return {};
+  const client = new S3Client({
+    region: 'us-east-1',
+    credentials: {
+      accessKeyId: 'AKIAIOSFODNN7EXAMPLE',
+      secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
     },
+  });
+
+  client._store = store;
+  client.send = async (command) => {
+    const name = command.constructor?.name || command.name;
+
+    if (name === 'PutObjectCommand') {
+      const input = command.input;
+      store.set(input.Key, {
+        Body: input.Body,
+        ContentType: input.ContentType,
+        ContentMD5: input.ContentMD5,
+        Metadata: input.Metadata || {},
+      });
+      return {};
+    }
+
+    if (name === 'DeleteObjectsCommand') {
+      const input = command.input;
+      for (const obj of input.Delete.Objects) {
+        store.delete(obj.Key);
+      }
+      return { Deleted: input.Delete.Objects };
+    }
+
+    if (name === 'CopyObjectCommand') {
+      const input = command.input;
+      const sourceKey = input.CopySource.replace(
+        /^[^/]+\//, '',
+      );
+      const source = store.get(sourceKey);
+      if (source) {
+        store.set(input.Key, { ...source });
+      }
+      return {};
+    }
+
+    if (name === 'HeadObjectCommand') {
+      const input = command.input;
+      const obj = store.get(input.Key);
+      if (!obj) {
+        const err = new Error('NoSuchKey');
+        err.name = 'NotFound';
+        throw err;
+      }
+      return {
+        ContentType: obj.ContentType,
+        ContentLength: obj.Body?.length ?? 0,
+        ETag: '"mock-etag"',
+        LastModified: new Date(),
+        Metadata: obj.Metadata,
+      };
+    }
+
+    return {};
   };
+
+  return client;
 }
 
 /**
