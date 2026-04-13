@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMultipart, parseFileBody, isUpsert } from './upload.mjs';
+import { parseMultipart, parseFileBody, isUpsert, matchesMimeType } from './upload.mjs';
 
 describe('parseMultipart', () => {
   it('extracts file bytes from multipart body', () => {
@@ -117,6 +117,61 @@ describe('isUpsert', () => {
         httpMethod: 'POST',
         headers: { 'x-upsert': 'false' },
       }),
+      false,
+    );
+  });
+});
+
+describe('matchesMimeType', () => {
+  it('matches exact MIME type', () => {
+    assert.equal(
+      matchesMimeType('image/jpeg', ['image/jpeg', 'image/png']),
+      true,
+    );
+  });
+
+  it('matches wildcard subtype', () => {
+    assert.equal(
+      matchesMimeType('image/jpeg', ['image/*']),
+      true,
+    );
+  });
+
+  it('matches wildcard for different subtypes', () => {
+    assert.equal(
+      matchesMimeType('image/png', ['image/*']),
+      true,
+    );
+    assert.equal(
+      matchesMimeType('image/webp', ['image/*']),
+      true,
+    );
+  });
+
+  it('rejects non-matching type with wildcard', () => {
+    assert.equal(
+      matchesMimeType('application/pdf', ['image/*']),
+      false,
+    );
+  });
+
+  it('rejects when no types match', () => {
+    assert.equal(
+      matchesMimeType('application/pdf', ['image/jpeg', 'image/png']),
+      false,
+    );
+  });
+
+  it('matches when mixed exact and wildcard types', () => {
+    assert.equal(
+      matchesMimeType('video/mp4', ['image/jpeg', 'video/*']),
+      true,
+    );
+  });
+
+  it('returns false for empty allowed list', () => {
+    assert.equal(
+      matchesMimeType('image/jpeg', []),
       false,
     );
   });

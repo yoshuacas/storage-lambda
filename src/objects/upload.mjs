@@ -111,6 +111,22 @@ export function isUpsert(event) {
 }
 
 /**
+ * Returns true if contentType matches any entry in allowedTypes.
+ * Supports exact matches and wildcard subtypes (e.g., image/*).
+ */
+export function matchesMimeType(contentType, allowedTypes) {
+  for (const allowed of allowedTypes) {
+    if (allowed === contentType) return true;
+    if (allowed.endsWith('/*')) {
+      const prefix = allowed.slice(0, allowed.indexOf('/'));
+      const actual = contentType.split('/')[0];
+      if (prefix === actual) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Core upload logic shared by standard upload and signed upload.
  *
  * @param {object} opts
@@ -143,6 +159,7 @@ export async function coreUpload({ event, deps, bucketId, objectPath, userId, up
 
   // Bucket constraint: file size limit
   if (bucket.file_size_limit != null) {
+    const limit = Number(bucket.file_size_limit);
     const headerLen = parseInt(
       event.headers?.['content-length']
         || event.headers?.['Content-Length']
@@ -150,9 +167,9 @@ export async function coreUpload({ event, deps, bucketId, objectPath, userId, up
       10,
     );
     const size = headerLen || fileBuffer.length;
-    if (size > bucket.file_size_limit) {
+    if (size > limit) {
       throw payloadTooLarge(
-        `File size exceeds bucket limit of ${bucket.file_size_limit} bytes`,
+        `File size exceeds bucket limit of ${limit} bytes`,
       );
     }
   }
@@ -162,7 +179,7 @@ export async function coreUpload({ event, deps, bucketId, objectPath, userId, up
     const allowed = typeof bucket.allowed_mime_types === 'string'
       ? JSON.parse(bucket.allowed_mime_types)
       : bucket.allowed_mime_types;
-    if (!allowed.includes(contentType)) {
+    if (allowed.length > 0 && !matchesMimeType(contentType, allowed)) {
       throw unsupportedMediaType(
         `Content type ${contentType} is not allowed. Allowed types: ${allowed.join(', ')}`,
       );
