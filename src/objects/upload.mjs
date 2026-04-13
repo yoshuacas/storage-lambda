@@ -111,14 +111,19 @@ export function isUpsert(event) {
 }
 
 /**
- * Handles POST/PUT /storage/v1/object/:bucket/*path
+ * Core upload logic shared by standard upload and signed upload.
+ *
+ * @param {object} opts
+ * @param {object} opts.event - API Gateway event
+ * @param {object} opts.deps - { pool, s3Client, bucketName }
+ * @param {string} opts.bucketId - logical bucket name
+ * @param {string} opts.objectPath - object path within bucket
+ * @param {string} opts.userId - owner user ID
+ * @param {boolean} opts.upsert - whether to allow overwrite
+ * @returns {{ statusCode, body }} Lambda response
  */
-export async function handleUpload(event, deps) {
-  const { pool, s3Client, bucketName: s3Bucket, params } = deps;
-  const bucketId = params.bucket;
-  const objectPath = params.path;
-
-  const { userId } = extractUser(event);
+export async function coreUpload({ event, deps, bucketId, objectPath, userId, upsert }) {
+  const { pool, s3Client, bucketName: s3Bucket } = deps;
 
   const bucket = await dbBuckets.getBucket(pool, bucketId);
   if (!bucket) throw notFound('Bucket not found');
@@ -163,8 +168,6 @@ export async function handleUpload(event, deps) {
       );
     }
   }
-
-  const upsert = isUpsert(event);
 
   if (!upsert) {
     const existing = await dbMetadata.findByPath(
@@ -224,4 +227,17 @@ export async function handleUpload(event, deps) {
       Key: `${bucketId}/${objectPath}`,
     }),
   };
+}
+
+/**
+ * Handles POST/PUT /storage/v1/object/:bucket/*path
+ */
+export async function handleUpload(event, deps) {
+  const { params } = deps;
+  const bucketId = params.bucket;
+  const objectPath = params.path;
+  const { userId } = extractUser(event);
+  const upsert = isUpsert(event);
+
+  return coreUpload({ event, deps, bucketId, objectPath, userId, upsert });
 }

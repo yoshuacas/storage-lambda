@@ -11,7 +11,12 @@ import { handleUpload } from './objects/upload.mjs';
 import { handleDownload } from './objects/download.mjs';
 import { handleDelete } from './objects/delete.mjs';
 import { handleList } from './objects/list.mjs';
-import { handleSign, handleSignBatch } from './objects/sign.mjs';
+import {
+  handleSign,
+  handleSignBatch,
+  handleCreateSignedUpload,
+  handleUploadViaSigned,
+} from './objects/sign.mjs';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -38,8 +43,8 @@ function stub(name) {
 // before /object/:bucket/*.
 const ROUTES = [
   // Upload via signed URL
-  { method: 'POST', pattern: '/object/upload/sign/:bucket/(.*)', handler: stub('createSignedUpload') },
-  { method: 'PUT', pattern: '/object/upload/sign/:bucket/(.*)', handler: stub('uploadViaSigned') },
+  { method: 'POST', pattern: '/object/upload/sign/:bucket/(.*)', handler: handleCreateSignedUpload },
+  { method: 'PUT', pattern: '/object/upload/sign/:bucket/(.*)', handler: handleUploadViaSigned },
 
   // Object info
   { method: 'GET', pattern: '/object/info/authenticated/:bucket/(.*)', handler: stub('info') },

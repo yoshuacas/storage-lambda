@@ -24,8 +24,6 @@ describe('Router', () => {
       ['HEAD', '/object/public/my-bucket/file.jpg', 'head'],
       ['HEAD', '/object/authenticated/my-bucket/file.jpg', 'head'],
       ['HEAD', '/object/my-bucket/file.jpg', 'head'],
-      ['POST', '/object/upload/sign/my-bucket/file.jpg', 'createSignedUpload'],
-      ['PUT', '/object/upload/sign/my-bucket/file.jpg', 'uploadViaSigned'],
       ['POST', '/object/move', 'move'],
       ['POST', '/object/copy', 'copy'],
     ];
@@ -50,6 +48,8 @@ describe('Router', () => {
       ['DELETE', '/object/my-bucket'],
       ['POST', '/object/sign/my-bucket/file.jpg'],
       ['POST', '/object/sign/my-bucket'],
+      ['POST', '/object/upload/sign/my-bucket/file.jpg'],
+      ['PUT', '/object/upload/sign/my-bucket/file.jpg'],
       ['POST', '/object/list/my-bucket'],
       ['GET', '/bucket'],
       ['POST', '/bucket'],

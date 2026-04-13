@@ -1,8 +1,14 @@
 import { extractUser } from '../shared/auth.mjs';
-import { signToken } from '../shared/jwt.mjs';
-import { badRequest, notFound } from '../shared/errors.mjs';
+import { signToken, verifyToken } from '../shared/jwt.mjs';
+import {
+  badRequest,
+  notFound,
+  unauthorized,
+  forbidden,
+} from '../shared/errors.mjs';
 import * as dbBuckets from '../db/buckets.mjs';
 import * as dbMetadata from '../db/metadata.mjs';
+import { coreUpload } from './upload.mjs';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret';
 
@@ -102,4 +108,73 @@ export async function handleSignBatch(event, deps) {
     statusCode: 200,
     body: JSON.stringify(results),
   };
+}
+
+/**
+ * POST /storage/v1/object/upload/sign/:bucket/*path
+ *
+ * Creates a signed upload URL (JWT token) for a specific path.
+ */
+export async function handleCreateSignedUpload(event, deps) {
+  const { pool, params } = deps;
+  const bucketId = params.bucket;
+  const objectPath = params.path;
+
+  const bucket = await dbBuckets.getBucket(pool, bucketId);
+  if (!bucket) throw notFound('Bucket not found');
+
+  const { userId } = extractUser(event);
+
+  const xupsert = event.headers?.['x-upsert']
+    || event.headers?.['X-Upsert']
+    || '';
+
+  const now = Math.floor(Date.now() / 1000);
+  const token = signToken({
+    sub: userId,
+    bucket: bucketId,
+    path: objectPath,
+    upsert: Boolean(xupsert === 'true'),
+    exp: now + 7200,
+  }, JWT_SECRET);
+
+  const url =
+    `/storage/v1/object/upload/sign/${bucketId}/${objectPath}?token=${token}`;
+
+  return {
+    statusCode: 200,
+    body: JSON.stringify({ url, token }),
+  };
+}
+
+/**
+ * PUT /storage/v1/object/upload/sign/:bucket/*path?token=
+ *
+ * Uploads a file using a signed upload token.
+ * No Authorization header required.
+ */
+export async function handleUploadViaSigned(event, deps) {
+  const { params } = deps;
+  const bucketId = params.bucket;
+  const objectPath = params.path;
+
+  const token = event.queryStringParameters?.token;
+  const payload = token ? verifyToken(token, JWT_SECRET) : null;
+  if (!payload) throw unauthorized('Invalid or expired token');
+
+  if (payload.bucket !== bucketId || payload.path !== objectPath) {
+    throw forbidden('Token path mismatch');
+  }
+
+  const userId = payload.sub;
+  const upsert = Boolean(payload.upsert);
+
+  return coreUpload({
+    event,
+    deps,
+    bucketId,
+    objectPath,
+    userId,
+    upsert,
+  });
 }
