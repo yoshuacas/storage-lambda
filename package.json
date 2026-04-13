@@ -4,7 +4,8 @@
   "description": "Supabase-compatible file storage API on S3 for AWS Lambda",
   "type": "module",
   "exports": {
-    ".": "./src/index.mjs"
+    ".": "./src/index.mjs",
+    "./trigger": "./src/trigger/index.mjs"
   },
   "license": "Apache-2.0",
   "repository": {
@@ -28,6 +29,7 @@
     "pg": "^8.13.0"
   },
   "scripts": {
-    "test": "node --test 'src/**/*.test.mjs'"
+    "test": "node --test 'src/**/*.test.mjs'",
+    "test:e2e": "node --test 'test/e2e/**/*.test.mjs'"
   }
 }
