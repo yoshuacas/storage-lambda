@@ -1,3 +1,4 @@
+import { extractUser, authorize } from '../shared/auth.mjs';
 import { notFound, conflict } from '../shared/errors.mjs';
 import { generateKey } from '../shared/keys.mjs';
 import * as dbBuckets from '../db/buckets.mjs';
@@ -11,7 +12,7 @@ import { copyObject } from '../s3/operations.mjs';
  * S3 CopyObject + new metadata row.
  */
 export async function handleCopy(event, deps) {
-  const { pool, s3Client, bucketName: s3Bucket } = deps;
+  const { pool, s3Client, bucketName: s3Bucket, cedarEvaluator } = deps;
 
   const body = JSON.parse(event.body || '{}');
   const { bucketId, sourceKey, destinationKey } = body;
@@ -19,6 +20,14 @@ export async function handleCopy(event, deps) {
 
   const bucket = await dbBuckets.getBucket(pool, bucketId);
   if (!bucket) throw notFound('Bucket not found');
+
+  const user = extractUser(event);
+  await authorize({
+    user,
+    action: 'storage.move',
+    resource: { bucket: bucketId, path: sourceKey },
+    cedarEvaluator,
+  });
 
   const sourceObj = await dbMetadata.findByPath(
     pool, bucketId, sourceKey,

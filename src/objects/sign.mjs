@@ -1,4 +1,4 @@
-import { extractUser } from '../shared/auth.mjs';
+import { extractUser, authorize } from '../shared/auth.mjs';
 import { signToken, verifyToken } from '../shared/jwt.mjs';
 import {
   badRequest,
@@ -24,7 +24,7 @@ function validateExpiresIn(expiresIn) {
  * Creates a signed download URL for a single object.
  */
 export async function handleSign(event, deps) {
-  const { pool, params } = deps;
+  const { pool, params, cedarEvaluator } = deps;
   const bucketId = params.bucket;
   const objectPath = params.path;
 
@@ -39,7 +39,15 @@ export async function handleSign(event, deps) {
   const obj = await dbMetadata.findByPath(pool, bucketId, objectPath);
   if (!obj) throw notFound('Object not found');
 
-  const { userId } = extractUser(event);
+  const user = extractUser(event);
+  await authorize({
+    user,
+    action: 'storage.download',
+    resource: { bucket: bucketId, path: objectPath },
+    cedarEvaluator,
+  });
+
+  const { userId } = user;
   const now = Math.floor(Date.now() / 1000);
 
   const token = signToken({
@@ -64,7 +72,7 @@ export async function handleSign(event, deps) {
  * Creates signed download URLs for multiple objects in one request.
  */
 export async function handleSignBatch(event, deps) {
-  const { pool, params } = deps;
+  const { pool, params, cedarEvaluator } = deps;
   const bucketId = params.bucket;
 
   const body = JSON.parse(event.body || '{}');
@@ -75,7 +83,17 @@ export async function handleSignBatch(event, deps) {
   const bucket = await dbBuckets.getBucket(pool, bucketId);
   if (!bucket) throw notFound('Bucket not found');
 
-  const { userId } = extractUser(event);
+  const user = extractUser(event);
+  for (const p of paths) {
+    await authorize({
+      user,
+      action: 'storage.download',
+      resource: { bucket: bucketId, path: p },
+      cedarEvaluator,
+    });
+  }
+
+  const { userId } = user;
   const now = Math.floor(Date.now() / 1000);
 
   const results = [];
@@ -116,14 +134,22 @@ export async function handleSignBatch(event, deps) {
  * Creates a signed upload URL (JWT token) for a specific path.
  */
 export async function handleCreateSignedUpload(event, deps) {
-  const { pool, params } = deps;
+  const { pool, params, cedarEvaluator } = deps;
   const bucketId = params.bucket;
   const objectPath = params.path;
 
   const bucket = await dbBuckets.getBucket(pool, bucketId);
   if (!bucket) throw notFound('Bucket not found');
 
-  const { userId } = extractUser(event);
+  const user = extractUser(event);
+  await authorize({
+    user,
+    action: 'storage.upload',
+    resource: { bucket: bucketId },
+    cedarEvaluator,
+  });
+
+  const { userId } = user;
 
   const xupsert = event.headers?.['x-upsert']
     || event.headers?.['X-Upsert']

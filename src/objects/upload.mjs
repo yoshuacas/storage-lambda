@@ -1,4 +1,4 @@
-import { extractUser } from '../shared/auth.mjs';
+import { extractUser, authorize } from '../shared/auth.mjs';
 import { generateKey } from '../shared/keys.mjs';
 import {
   notFound,
@@ -233,11 +233,18 @@ export async function coreUpload({ event, deps, bucketId, objectPath, userId, up
  * Handles POST/PUT /storage/v1/object/:bucket/*path
  */
 export async function handleUpload(event, deps) {
-  const { params } = deps;
+  const { params, cedarEvaluator } = deps;
   const bucketId = params.bucket;
   const objectPath = params.path;
-  const { userId } = extractUser(event);
+  const user = extractUser(event);
   const upsert = isUpsert(event);
 
-  return coreUpload({ event, deps, bucketId, objectPath, userId, upsert });
+  await authorize({
+    user,
+    action: 'storage.upload',
+    resource: { bucket: bucketId },
+    cedarEvaluator,
+  });
+
+  return coreUpload({ event, deps, bucketId, objectPath, userId: user.userId, upsert });
 }

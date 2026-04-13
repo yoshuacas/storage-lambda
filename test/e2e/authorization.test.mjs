@@ -117,7 +117,7 @@ describe('Cedar Authorization', () => {
 
   it('service_role bypasses Cedar checks', async () => {
     const event = buildServiceEvent({
-      method: 'POST',
+      method: 'PUT',
       path: '/object/avatars/file.jpg',
       headers: { 'content-type': 'image/jpeg' },
       body: Buffer.from('service upload'),

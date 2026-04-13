@@ -1,3 +1,4 @@
+import { extractUser, authorize } from '../shared/auth.mjs';
 import * as dbBuckets from '../db/buckets.mjs';
 import { listByPrefix } from '../db/metadata.mjs';
 import { notFound } from '../shared/errors.mjs';
@@ -45,11 +46,19 @@ function toFolderEntry(row) {
  * Handles POST /storage/v1/object/list/:bucket
  */
 export async function handleList(event, deps) {
-  const { pool, params } = deps;
+  const { pool, params, cedarEvaluator } = deps;
   const bucketId = params.bucket;
 
   const bucket = await dbBuckets.getBucket(pool, bucketId);
   if (!bucket) throw notFound('Bucket not found');
+
+  const user = extractUser(event);
+  await authorize({
+    user,
+    action: 'storage.list',
+    resource: { bucket: bucketId },
+    cedarEvaluator,
+  });
 
   const body = JSON.parse(event.body || '{}');
   const prefix = body.prefix ?? '';
