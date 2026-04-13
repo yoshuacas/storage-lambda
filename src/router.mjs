@@ -1,4 +1,12 @@
 import { notFound } from './shared/errors.mjs';
+import {
+  createBucket,
+  getBucket,
+  updateBucket,
+  deleteBucket,
+  emptyBucket,
+  listBuckets,
+} from './buckets/handler.mjs';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -65,12 +73,12 @@ const ROUTES = [
   { method: 'HEAD', pattern: '/object/:bucket/(.*)', handler: stub('head') },
 
   // Bucket CRUD
-  { method: 'POST', pattern: '/bucket/:id/empty', handler: stub('emptyBucket') },
-  { method: 'GET', pattern: '/bucket/:id', handler: stub('getBucket') },
-  { method: 'PUT', pattern: '/bucket/:id', handler: stub('updateBucket') },
-  { method: 'DELETE', pattern: '/bucket/:id', handler: stub('deleteBucket') },
-  { method: 'GET', pattern: '/bucket', handler: stub('listBuckets') },
-  { method: 'POST', pattern: '/bucket', handler: stub('createBucket') },
+  { method: 'POST', pattern: '/bucket/:id/empty', handler: emptyBucket },
+  { method: 'GET', pattern: '/bucket/:id', handler: getBucket },
+  { method: 'PUT', pattern: '/bucket/:id', handler: updateBucket },
+  { method: 'DELETE', pattern: '/bucket/:id', handler: deleteBucket },
+  { method: 'GET', pattern: '/bucket', handler: listBuckets },
+  { method: 'POST', pattern: '/bucket', handler: createBucket },
 ];
 
 // Compile route patterns into RegExp objects once at load time.

@@ -1,8 +1,12 @@
 import { createStorage } from '../../src/index.mjs';
+import { createPool } from '../../src/db/connection.mjs';
 
 /**
  * Creates a test handler with default test config.
- * Returns { handler, triggerHandler }.
+ * Returns { handler, triggerHandler, pool }.
+ *
+ * The pool is a separate connection for seeding test data
+ * directly when handlers for other endpoints are stubs.
  */
 export function createTestHandler(opts = {}) {
   const config = {
@@ -10,7 +14,9 @@ export function createTestHandler(opts = {}) {
     region: 'us-east-1',
     ...opts,
   };
-  return createStorage(config);
+  const storage = createStorage(config);
+  const pool = createPool();
+  return { ...storage, pool };
 }
 
 /**

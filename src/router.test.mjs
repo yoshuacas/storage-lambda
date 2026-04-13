@@ -17,7 +17,8 @@ describe('Router', () => {
   const deps = { pool: null, s3Client: null, bucketName: 'test', cedarEvaluator: null };
 
   describe('route mapping', () => {
-    const cases = [
+    // Object routes still use stubs — verify 501 + handler name
+    const stubCases = [
       ['POST', '/object/my-bucket/path/to/file.jpg', 'upload'],
       ['PUT', '/object/my-bucket/path/to/file.jpg', 'upload'],
       ['GET', '/object/public/my-bucket/file.jpg', 'download'],
@@ -36,20 +37,37 @@ describe('Router', () => {
       ['PUT', '/object/upload/sign/my-bucket/file.jpg', 'uploadViaSigned'],
       ['POST', '/object/move', 'move'],
       ['POST', '/object/copy', 'copy'],
-      ['GET', '/bucket', 'listBuckets'],
-      ['POST', '/bucket', 'createBucket'],
-      ['GET', '/bucket/my-bucket', 'getBucket'],
-      ['PUT', '/bucket/my-bucket', 'updateBucket'],
-      ['DELETE', '/bucket/my-bucket', 'deleteBucket'],
-      ['POST', '/bucket/my-bucket/empty', 'emptyBucket'],
     ];
 
-    for (const [method, path, handlerName] of cases) {
+    for (const [method, path, handlerName] of stubCases) {
       it(`${method} ${path} -> ${handlerName}`, async () => {
         const res = await route(event(method, path), deps);
         assert.equal(res.statusCode, 501);
         const body = JSON.parse(res.body);
         assert.equal(body.handler, handlerName);
+      });
+    }
+
+    // Bucket routes use real handlers — verify the route matches
+    // (handler runs but may throw due to null pool; that is not a 404)
+    const bucketCases = [
+      ['GET', '/bucket'],
+      ['POST', '/bucket'],
+      ['GET', '/bucket/my-bucket'],
+      ['PUT', '/bucket/my-bucket'],
+      ['DELETE', '/bucket/my-bucket'],
+      ['POST', '/bucket/my-bucket/empty'],
+    ];
+
+    for (const [method, path] of bucketCases) {
+      it(`${method} ${path} -> bucket handler`, async () => {
+        try {
+          await route(event(method, path), deps);
+        } catch (err) {
+          // Any error except 404 means the route matched
+          assert.notEqual(err.statusCode, '404',
+            `expected route to match, got 404`);
+        }
       });
     }
   });

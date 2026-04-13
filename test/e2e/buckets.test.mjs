@@ -1,12 +1,17 @@
-import { describe, it, before } from 'node:test';
+import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestHandler, buildEvent, parseBody } from './helpers.mjs';
 
 describe('Bucket CRUD', () => {
   let handler;
+  let pool;
 
   before(() => {
-    ({ handler } = createTestHandler());
+    ({ handler, pool } = createTestHandler());
+  });
+
+  after(async () => {
+    await pool.end();
   });
 
   describe('POST /bucket — Create', () => {
@@ -174,18 +179,18 @@ describe('Bucket CRUD', () => {
     });
 
     it('rejects delete of non-empty bucket', async () => {
-      // Create bucket and add an object
+      // Create bucket and seed an object directly (upload handler
+      // is a stub until its task is implemented)
       await handler(buildEvent({
         method: 'POST',
         path: '/bucket',
         body: { name: 'full' },
       }));
-      await handler(buildEvent({
-        method: 'POST',
-        path: '/object/full/file.jpg',
-        headers: { 'content-type': 'image/jpeg' },
-        body: Buffer.from('test'),
-      }));
+      await pool.query(
+        `INSERT INTO _storage_objects (bucket_id, name, key, owner_id)
+         VALUES ($1, $2, $3, $4)`,
+        ['full', 'file.jpg', 'full/test-user-id/fake-uuid.jpg', 'test-user-id'],
+      );
 
       const event = buildEvent({
         method: 'DELETE',
@@ -200,18 +205,18 @@ describe('Bucket CRUD', () => {
 
   describe('POST /bucket/:id/empty — Empty', () => {
     it('empties bucket', async () => {
-      // Create bucket and add an object
+      // Create bucket and seed an object directly (upload handler
+      // is a stub until its task is implemented)
       await handler(buildEvent({
         method: 'POST',
         path: '/bucket',
         body: { name: 'to-empty' },
       }));
-      await handler(buildEvent({
-        method: 'POST',
-        path: '/object/to-empty/file.jpg',
-        headers: { 'content-type': 'image/jpeg' },
-        body: Buffer.from('test'),
-      }));
+      await pool.query(
+        `INSERT INTO _storage_objects (bucket_id, name, key, owner_id)
+         VALUES ($1, $2, $3, $4)`,
+        ['to-empty', 'file.jpg', 'to-empty/test-user-id/fake-uuid.jpg', 'test-user-id'],
+      );
 
       const event = buildEvent({
         method: 'POST',

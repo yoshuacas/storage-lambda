@@ -98,6 +98,14 @@ export async function deleteByKey(pool, key) {
   );
 }
 
+export async function getKeysByBucket(pool, bucket_id) {
+  const { rows } = await pool.query(
+    `SELECT key FROM _storage_objects WHERE bucket_id = $1`,
+    [bucket_id],
+  );
+  return rows.map((r) => r.key);
+}
+
 const ALLOWED_SORT_COLUMNS = new Set([
   'name', 'updated_at', 'created_at', 'last_accessed_at',
 ]);
