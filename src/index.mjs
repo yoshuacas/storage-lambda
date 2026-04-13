@@ -1,5 +1,6 @@
 import { route } from './router.mjs';
 import { StorageError } from './shared/errors.mjs';
+import { createPool } from './db/connection.mjs';
 
 /**
  * Creates a storage API instance.
@@ -20,8 +21,7 @@ export function createStorage(config = {}) {
 
   function initialize() {
     if (initialized) return;
-    // DB pool — stub until Task 03
-    pool = null;
+    pool = createPool({ region });
     // S3 client — stub until Task 04
     s3Client = null;
     initialized = true;
