@@ -11,6 +11,8 @@ import { handleUpload } from './objects/upload.mjs';
 import { handleDownload } from './objects/download.mjs';
 import { handleDelete } from './objects/delete.mjs';
 import { handleList } from './objects/list.mjs';
+import { handleMove } from './objects/move.mjs';
+import { handleCopy } from './objects/copy.mjs';
 import {
   handleSign,
   handleSignBatch,
@@ -66,8 +68,8 @@ const ROUTES = [
   { method: 'POST', pattern: '/object/list/:bucket', handler: handleList },
 
   // Move / Copy
-  { method: 'POST', pattern: '/object/move', handler: stub('move') },
-  { method: 'POST', pattern: '/object/copy', handler: stub('copy') },
+  { method: 'POST', pattern: '/object/move', handler: handleMove },
+  { method: 'POST', pattern: '/object/copy', handler: handleCopy },
 
   // Delete (no wildcard path — bucket only)
   { method: 'DELETE', pattern: '/object/:bucket', handler: handleDelete },

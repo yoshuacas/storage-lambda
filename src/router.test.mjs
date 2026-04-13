@@ -24,8 +24,6 @@ describe('Router', () => {
       ['HEAD', '/object/public/my-bucket/file.jpg', 'head'],
       ['HEAD', '/object/authenticated/my-bucket/file.jpg', 'head'],
       ['HEAD', '/object/my-bucket/file.jpg', 'head'],
-      ['POST', '/object/move', 'move'],
-      ['POST', '/object/copy', 'copy'],
     ];
 
     for (const [method, path, handlerName] of stubCases) {
@@ -46,6 +44,8 @@ describe('Router', () => {
       ['POST', '/object/my-bucket/path/to/file.jpg'],
       ['PUT', '/object/my-bucket/path/to/file.jpg'],
       ['DELETE', '/object/my-bucket'],
+      ['POST', '/object/move'],
+      ['POST', '/object/copy'],
       ['POST', '/object/sign/my-bucket/file.jpg'],
       ['POST', '/object/sign/my-bucket'],
       ['POST', '/object/upload/sign/my-bucket/file.jpg'],
@@ -91,7 +91,7 @@ describe('Router', () => {
   });
 
   it('non-OPTIONS responses include CORS origin header', async () => {
-    const res = await route(event('POST', '/object/move'), deps);
+    const res = await route(event('GET', '/object/info/authenticated/my-bucket/file.jpg'), deps);
     assert.equal(res.headers['Access-Control-Allow-Origin'], '*');
   });
 });

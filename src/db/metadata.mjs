@@ -81,6 +81,20 @@ export async function findByKey(pool, key) {
   return rows[0] || null;
 }
 
+export async function updateObject(pool, id, {
+  bucket_id, name, key,
+}) {
+  const { rows } = await pool.query(
+    `UPDATE _storage_objects
+     SET bucket_id = $2, name = $3, key = $4,
+         updated_at = NOW()
+     WHERE id = $1
+     RETURNING ${COLUMNS}`,
+    [id, bucket_id, name, key],
+  );
+  return rows[0] || null;
+}
+
 export async function deleteByPaths(pool, bucket_id, names) {
   const { rows } = await pool.query(
     `DELETE FROM _storage_objects
