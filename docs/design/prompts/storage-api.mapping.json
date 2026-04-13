@@ -1,0 +1,6 @@
+{
+  "prompt": "docs/design/prompts/storage-api.md",
+  "designs": [
+    "docs/design/storage-api.md"
+  ]
+}
