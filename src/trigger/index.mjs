@@ -54,6 +54,7 @@ async function processRecord(record, { pool, s3Client }) {
 export function createTriggerHandler({ pool, s3Client }) {
   return async (event) => {
     const records = event.Records || [];
+    const failures = [];
     for (const record of records) {
       try {
         await processRecord(record, { pool, s3Client });
@@ -61,7 +62,17 @@ export function createTriggerHandler({ pool, s3Client }) {
         console.error(
           'Error processing S3 event record: %s', err.message,
         );
+        failures.push({
+          key: record.s3?.object?.key,
+          error: err.message,
+        });
       }
+    }
+    if (failures.length > 0) {
+      throw new Error(
+        `Failed to process ${failures.length}/${records.length} records: `
+        + failures.map((f) => `${f.key}: ${f.error}`).join('; '),
+      );
     }
     return { statusCode: 200, body: JSON.stringify({ processed: records.length }) };
   };

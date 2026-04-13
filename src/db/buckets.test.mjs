@@ -88,8 +88,8 @@ describe('buckets.mjs', () => {
 
       const { text, params } = pool.calls[0];
       assert.ok(text.includes('UPDATE _storage_buckets'));
-      assert.ok(text.includes('public = $1'));
-      assert.ok(text.includes('file_size_limit = $2'));
+      assert.ok(text.includes('"public" = $1'));
+      assert.ok(text.includes('"file_size_limit" = $2'));
       assert.ok(text.includes('updated_at = NOW()'));
       assert.ok(text.includes('WHERE id = $3'));
       assert.deepStrictEqual(params, [true, null, 'avatars']);

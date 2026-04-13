@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 function base64url(buf) {
   return Buffer.from(buf)
@@ -61,12 +61,7 @@ export function verifyToken(token, secret) {
   );
 
   if (expected.length !== actual.length) return null;
-  // Constant-time comparison
-  let diff = 0;
-  for (let i = 0; i < expected.length; i++) {
-    diff |= expected[i] ^ actual[i];
-  }
-  if (diff !== 0) return null;
+  if (!timingSafeEqual(expected, actual)) return null;
 
   try {
     const payload = base64urlDecode(payloadB64);

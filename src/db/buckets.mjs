@@ -3,6 +3,10 @@
  * All SQL is parameterized — no string interpolation.
  */
 
+const UPDATABLE_COLUMNS = new Set([
+  'public', 'file_size_limit', 'allowed_mime_types',
+]);
+
 export async function createBucket(pool, {
   id, name, public: isPublic, file_size_limit, allowed_mime_types,
 }) {
@@ -34,11 +38,12 @@ export async function updateBucket(pool, id, fields) {
   let idx = 1;
 
   for (const [col, val] of Object.entries(fields)) {
+    if (!UPDATABLE_COLUMNS.has(col)) continue;
     if (col === 'allowed_mime_types') {
-      setClauses.push(`${col} = $${idx}`);
+      setClauses.push(`"${col}" = $${idx}`);
       values.push(val === null ? null : JSON.stringify(val));
     } else {
-      setClauses.push(`${col} = $${idx}`);
+      setClauses.push(`"${col}" = $${idx}`);
       values.push(val);
     }
     idx++;

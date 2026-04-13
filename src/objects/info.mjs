@@ -1,4 +1,11 @@
+import { extractUser, authorize } from '../shared/auth.mjs';
 import { notFound } from '../shared/errors.mjs';
+
+function safeParseJson(str) {
+  try { return JSON.parse(str || '{}'); }
+  catch { return {}; }
+}
+
 import * as dbBuckets from '../db/buckets.mjs';
 import * as dbMetadata from '../db/metadata.mjs';
 import { headObject } from '../s3/operations.mjs';
@@ -10,7 +17,7 @@ import { headObject } from '../s3/operations.mjs';
  * Returns JSON metadata for the object.
  */
 export async function handleInfo(event, deps) {
-  const { pool, params } = deps;
+  const { pool, params, cedarEvaluator } = deps;
   const bucketId = params.bucket;
   const objectPath = params.path;
   const isPublic = params.isPublic || false;
@@ -20,6 +27,16 @@ export async function handleInfo(event, deps) {
 
   if (isPublic && !bucket.public) {
     throw notFound('Bucket not found');
+  }
+
+  if (!isPublic) {
+    const user = extractUser(event);
+    await authorize({
+      user,
+      action: 'storage.download',
+      resource: { bucket: bucketId, path: objectPath },
+      cedarEvaluator,
+    });
   }
 
   const obj = await dbMetadata.findByPath(pool, bucketId, objectPath);
@@ -33,7 +50,7 @@ export async function handleInfo(event, deps) {
       version: '1',
       size: obj.size_bytes,
       content_type: obj.content_type,
-      metadata: JSON.parse(obj.user_metadata || '{}'),
+      metadata: safeParseJson(obj.user_metadata),
       created_at: obj.created_at,
       updated_at: obj.updated_at,
     }),
@@ -48,7 +65,7 @@ export async function handleInfo(event, deps) {
  * Returns object metadata as HTTP headers with empty body.
  */
 export async function handleHead(event, deps) {
-  const { pool, s3Client, bucketName: s3Bucket, params } = deps;
+  const { pool, s3Client, bucketName: s3Bucket, params, cedarEvaluator } = deps;
   const bucketId = params.bucket;
   const objectPath = params.path;
   const isPublic = params.isPublic || false;
@@ -58,6 +75,16 @@ export async function handleHead(event, deps) {
 
   if (isPublic && !bucket.public) {
     throw notFound('Bucket not found');
+  }
+
+  if (!isPublic) {
+    const user = extractUser(event);
+    await authorize({
+      user,
+      action: 'storage.download',
+      resource: { bucket: bucketId, path: objectPath },
+      cedarEvaluator,
+    });
   }
 
   const obj = await dbMetadata.findByPath(pool, bucketId, objectPath);

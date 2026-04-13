@@ -55,13 +55,28 @@ export async function handleMove(event, deps) {
     sourceKey: sourceObj.key,
     destKey: newS3Key,
   });
-  await deleteObjects(s3Deps, [sourceObj.key]);
 
-  const row = await dbMetadata.updateObject(pool, sourceObj.id, {
-    bucket_id: destBucket,
-    name: destinationKey,
-    key: newS3Key,
-  });
+  try {
+    await deleteObjects(s3Deps, [sourceObj.key]);
+  } catch (err) {
+    // Rollback: remove the copied object
+    await deleteObjects(s3Deps, [newS3Key]).catch(() => {});
+    throw err;
+  }
+
+  let row;
+  try {
+    row = await dbMetadata.updateObject(pool, sourceObj.id, {
+      bucket_id: destBucket,
+      name: destinationKey,
+      key: newS3Key,
+    });
+  } catch (err) {
+    // Rollback: restore S3 state (copy back, delete new)
+    await copyObject(s3Deps, { sourceKey: newS3Key, destKey: sourceObj.key }).catch(() => {});
+    await deleteObjects(s3Deps, [newS3Key]).catch(() => {});
+    throw err;
+  }
 
   return {
     statusCode: 200,

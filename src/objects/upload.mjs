@@ -160,14 +160,7 @@ export async function coreUpload({ event, deps, bucketId, objectPath, userId, up
   // Bucket constraint: file size limit
   if (bucket.file_size_limit != null) {
     const limit = Number(bucket.file_size_limit);
-    const headerLen = parseInt(
-      event.headers?.['content-length']
-        || event.headers?.['Content-Length']
-        || '0',
-      10,
-    );
-    const size = headerLen || fileBuffer.length;
-    if (size > limit) {
+    if (fileBuffer.length > limit) {
       throw payloadTooLarge(
         `File size exceeds bucket limit of ${limit} bytes`,
       );

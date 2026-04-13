@@ -10,10 +10,13 @@ import * as dbBuckets from '../db/buckets.mjs';
 import * as dbMetadata from '../db/metadata.mjs';
 import { coreUpload } from './upload.mjs';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  throw new Error('JWT_SECRET environment variable is required');
+}
 
 function validateExpiresIn(expiresIn) {
-  if (expiresIn == null || typeof expiresIn !== 'number' || expiresIn < 1) {
+  if (expiresIn == null || !Number.isInteger(expiresIn) || expiresIn < 1) {
     throw badRequest('expiresIn must be a positive integer');
   }
 }
@@ -77,6 +80,10 @@ export async function handleSignBatch(event, deps) {
 
   const body = JSON.parse(event.body || '{}');
   const { paths, expiresIn } = body;
+
+  if (!Array.isArray(paths) || paths.length === 0) {
+    throw badRequest('paths must be a non-empty array');
+  }
 
   validateExpiresIn(expiresIn);
 

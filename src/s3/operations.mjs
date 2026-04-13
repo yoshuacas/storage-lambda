@@ -41,23 +41,26 @@ export async function putObject(deps, {
 }
 
 /**
- * Batch-deletes up to 1000 objects from S3.
+ * Batch-deletes objects from S3, chunking at 1000 keys per request.
  *
  * @param {{ s3Client: S3Client, bucketName: string }} deps
  * @param {string[]} keys - S3 object keys to delete
  */
 export async function deleteObjects(deps, keys) {
   const { s3Client, bucketName } = deps;
+  const CHUNK_SIZE = 1000;
 
-  const command = new DeleteObjectsCommand({
-    Bucket: bucketName,
-    Delete: {
-      Objects: keys.map((k) => ({ Key: k })),
-      Quiet: true,
-    },
-  });
-
-  return s3Client.send(command);
+  for (let i = 0; i < keys.length; i += CHUNK_SIZE) {
+    const chunk = keys.slice(i, i + CHUNK_SIZE);
+    const command = new DeleteObjectsCommand({
+      Bucket: bucketName,
+      Delete: {
+        Objects: chunk.map((k) => ({ Key: k })),
+        Quiet: true,
+      },
+    });
+    await s3Client.send(command);
+  }
 }
 
 /**

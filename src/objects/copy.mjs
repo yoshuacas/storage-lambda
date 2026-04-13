@@ -24,7 +24,7 @@ export async function handleCopy(event, deps) {
   const user = extractUser(event);
   await authorize({
     user,
-    action: 'storage.move',
+    action: 'storage.copy',
     resource: { bucket: bucketId, path: sourceKey },
     cedarEvaluator,
   });
