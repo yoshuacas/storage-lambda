@@ -11,6 +11,7 @@ import { handleUpload } from './objects/upload.mjs';
 import { handleDownload } from './objects/download.mjs';
 import { handleDelete } from './objects/delete.mjs';
 import { handleList } from './objects/list.mjs';
+import { handleSign, handleSignBatch } from './objects/sign.mjs';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -53,8 +54,8 @@ const ROUTES = [
   { method: 'HEAD', pattern: '/object/authenticated/:bucket/(.*)', handler: stub('head') },
 
   // Sign — single (with path) before batch (no path)
-  { method: 'POST', pattern: '/object/sign/:bucket/(.*)', handler: stub('sign') },
-  { method: 'POST', pattern: '/object/sign/:bucket', handler: stub('signBatch') },
+  { method: 'POST', pattern: '/object/sign/:bucket/(.*)', handler: handleSign },
+  { method: 'POST', pattern: '/object/sign/:bucket', handler: handleSignBatch },
 
   // List
   { method: 'POST', pattern: '/object/list/:bucket', handler: handleList },
