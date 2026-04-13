@@ -1,3 +1,6 @@
+import { route } from './router.mjs';
+import { StorageError } from './shared/errors.mjs';
+
 /**
  * Creates a storage API instance.
  *
@@ -8,11 +11,46 @@
  * @returns {{ handler: function, triggerHandler: function }}
  */
 export function createStorage(config = {}) {
+  const { bucket, region, cedarEvaluator } = config;
+
+  // Lazy-initialized dependencies
+  let pool = null;
+  let s3Client = null;
+  let initialized = false;
+
+  function initialize() {
+    if (initialized) return;
+    // DB pool — stub until Task 03
+    pool = null;
+    // S3 client — stub until Task 04
+    s3Client = null;
+    initialized = true;
+  }
+
   const handler = async (event) => {
-    return {
-      statusCode: 501,
-      body: JSON.stringify({ error: 'Not implemented' }),
-    };
+    try {
+      initialize();
+      const deps = { pool, s3Client, bucketName: bucket, cedarEvaluator };
+      const result = await route(event, deps);
+      return result;
+    } catch (err) {
+      if (err instanceof StorageError) {
+        return {
+          statusCode: Number(err.statusCode),
+          headers: { 'Access-Control-Allow-Origin': '*' },
+          body: JSON.stringify(err.toJSON()),
+        };
+      }
+      return {
+        statusCode: 500,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: JSON.stringify({
+          statusCode: '500',
+          error: 'Internal Server Error',
+          message: 'An unexpected error occurred',
+        }),
+      };
+    }
   };
 
   const triggerHandler = async (event) => {

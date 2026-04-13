@@ -1,0 +1,149 @@
+import { notFound } from './shared/errors.mjs';
+
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, HEAD, OPTIONS',
+  'Access-Control-Allow-Headers':
+    'authorization, content-type, x-upsert, x-metadata, cache-control, range',
+};
+
+const PREFIX = '/storage/v1';
+
+/**
+ * Stub handler that returns 501 Not Implemented.
+ * Replaced by real handlers in later tasks.
+ */
+function stub(name) {
+  return async (_event, _deps) => ({
+    statusCode: 501,
+    body: JSON.stringify({ error: 'Not implemented', handler: name }),
+  });
+}
+
+// Ordered route definitions. More specific paths come before
+// generic ones so that e.g. /object/public/:bucket/* matches
+// before /object/:bucket/*.
+const ROUTES = [
+  // Upload via signed URL
+  { method: 'POST', pattern: '/object/upload/sign/:bucket/(.*)', handler: stub('createSignedUpload') },
+  { method: 'PUT', pattern: '/object/upload/sign/:bucket/(.*)', handler: stub('uploadViaSigned') },
+
+  // Object info
+  { method: 'GET', pattern: '/object/info/authenticated/:bucket/(.*)', handler: stub('info') },
+  { method: 'GET', pattern: '/object/info/public/:bucket/(.*)', handler: stub('info') },
+
+  // Download — specific access modes before generic
+  { method: 'GET', pattern: '/object/public/:bucket/(.*)', handler: stub('download') },
+  { method: 'GET', pattern: '/object/authenticated/:bucket/(.*)', handler: stub('download') },
+
+  // HEAD — specific access modes before generic
+  { method: 'HEAD', pattern: '/object/public/:bucket/(.*)', handler: stub('head') },
+  { method: 'HEAD', pattern: '/object/authenticated/:bucket/(.*)', handler: stub('head') },
+
+  // Sign — single (with path) before batch (no path)
+  { method: 'POST', pattern: '/object/sign/:bucket/(.*)', handler: stub('sign') },
+  { method: 'POST', pattern: '/object/sign/:bucket', handler: stub('signBatch') },
+
+  // List
+  { method: 'POST', pattern: '/object/list/:bucket', handler: stub('list') },
+
+  // Move / Copy
+  { method: 'POST', pattern: '/object/move', handler: stub('move') },
+  { method: 'POST', pattern: '/object/copy', handler: stub('copy') },
+
+  // Delete (no wildcard path — bucket only)
+  { method: 'DELETE', pattern: '/object/:bucket', handler: stub('delete') },
+
+  // Upload — generic (after all more-specific /object/ routes)
+  { method: 'POST', pattern: '/object/:bucket/(.*)', handler: stub('upload') },
+  { method: 'PUT', pattern: '/object/:bucket/(.*)', handler: stub('upload') },
+
+  // Download — generic (after specific access modes)
+  { method: 'GET', pattern: '/object/:bucket/(.*)', handler: stub('download') },
+
+  // HEAD — generic
+  { method: 'HEAD', pattern: '/object/:bucket/(.*)', handler: stub('head') },
+
+  // Bucket CRUD
+  { method: 'POST', pattern: '/bucket/:id/empty', handler: stub('emptyBucket') },
+  { method: 'GET', pattern: '/bucket/:id', handler: stub('getBucket') },
+  { method: 'PUT', pattern: '/bucket/:id', handler: stub('updateBucket') },
+  { method: 'DELETE', pattern: '/bucket/:id', handler: stub('deleteBucket') },
+  { method: 'GET', pattern: '/bucket', handler: stub('listBuckets') },
+  { method: 'POST', pattern: '/bucket', handler: stub('createBucket') },
+];
+
+// Compile route patterns into RegExp objects once at load time.
+const compiledRoutes = ROUTES.map((route) => {
+  // Convert :param to named groups
+  let re = route.pattern
+    .replace(/:(\w+)/g, '(?<$1>[^/]+)');
+  return {
+    method: route.method,
+    regex: new RegExp(`^${re}$`),
+    handler: route.handler,
+  };
+});
+
+/**
+ * Matches an event to a route and invokes the handler.
+ *
+ * @param {object} event - API Gateway event
+ * @param {object} deps - { pool, s3Client, bucketName, cedarEvaluator }
+ * @returns {object} Lambda response { statusCode, headers, body }
+ */
+export async function route(event, deps) {
+  const method = event.httpMethod;
+  const fullPath = event.path || '';
+
+  // CORS preflight — match any path
+  if (method === 'OPTIONS') {
+    return {
+      statusCode: 204,
+      headers: { ...CORS_HEADERS },
+      body: '',
+    };
+  }
+
+  // Strip the /storage/v1 prefix
+  if (!fullPath.startsWith(PREFIX)) {
+    throw notFound(`Not found: ${fullPath}`);
+  }
+  const path = fullPath.slice(PREFIX.length) || '';
+
+  for (const compiled of compiledRoutes) {
+    if (compiled.method !== method) continue;
+    const match = path.match(compiled.regex);
+    if (match) {
+      const params = { ...match.groups };
+      // Wildcard path captured by (.*)
+      if (match[1] !== undefined) {
+        params.path = match[1];
+      }
+      const result = await compiled.handler(event, { ...deps, params });
+      // Attach CORS header to all non-OPTIONS responses
+      result.headers = { 'Access-Control-Allow-Origin': '*', ...result.headers };
+      return result;
+    }
+  }
+
+  throw notFound(`Not found: ${fullPath}`);
+}
+
+/**
+ * Returns the handler name for a given method/path combo.
+ * Used by unit tests to verify route mapping.
+ */
+export function resolveHandlerName(method, relativePath) {
+  for (const compiled of compiledRoutes) {
+    if (compiled.method !== method) continue;
+    if (compiled.regex.test(relativePath)) {
+      // Extract handler name from the stub's response body
+      return compiled.handler;
+    }
+  }
+  return null;
+}
+
+// Export for testing
+export { ROUTES, CORS_HEADERS };
