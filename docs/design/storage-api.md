@@ -186,8 +186,17 @@ path.
 #### Download Object (Authenticated)
 
 ```
+GET /storage/v1/object/:bucketName/*path
 GET /storage/v1/object/authenticated/:bucketName/*path
 ```
+
+Both paths behave identically — they require a
+valid JWT and evaluate Cedar policy. The supabase-js
+`download()` method hits the first path (without
+`/authenticated/`). The `/authenticated/` path exists
+for explicit clarity and is used by supabase-js when
+requesting image transformations (which we do not
+implement, but we accept the path for compatibility).
 
 **Request:**
 - Headers: `authorization: Bearer <jwt>` (required)
@@ -313,8 +322,13 @@ POST /storage/v1/object/list/:bucketName
     "created_at": "2024-01-01T00:00:00Z",
     "last_accessed_at": "2024-01-01T00:00:00Z",
     "metadata": {
+      "eTag": "\"abc123\"",
       "size": 12345,
-      "mimetype": "image/jpeg"
+      "mimetype": "image/jpeg",
+      "cacheControl": "max-age=3600",
+      "lastModified": "2024-01-01T00:00:00Z",
+      "contentLength": 12345,
+      "httpStatusCode": 200
     }
   }
 ]
@@ -330,7 +344,7 @@ and `metadata` fields.
 2. `limit` must be >= 1 if provided (default: 100).
 3. `offset` must be >= 0 if provided (default: 0).
 4. `sortBy.column` must be one of: `name`,
-   `updated_at`, `created_at`.
+   `updated_at`, `created_at`, `last_accessed_at`.
 5. `sortBy.order` must be `asc` or `desc`.
 6. Cedar policy `storage.list` must permit the
    principal for the bucket resource.
@@ -569,9 +583,16 @@ GET /storage/v1/object/info/authenticated/:bucketName/*path
 #### Object Metadata via HEAD
 
 ```
+HEAD /storage/v1/object/:bucketName/*path
 HEAD /storage/v1/object/authenticated/:bucketName/*path
 HEAD /storage/v1/object/public/:bucketName/*path
 ```
+
+The base path (`/object/:bucket/*`) is included
+because supabase-js sends HEAD requests to it. It
+requires authentication, same as the `/authenticated/`
+variant. The `/public/` variant requires no auth but
+the bucket must be public.
 
 Returns metadata as HTTP headers:
 - `Content-Type`
@@ -897,7 +918,7 @@ CREATE TABLE IF NOT EXISTS _storage_objects (
   owner_id TEXT,
   content_type TEXT,
   size_bytes BIGINT,
-  metadata JSONB DEFAULT '{}',
+  metadata TEXT DEFAULT '{}',
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW(),
   UNIQUE(bucket_id, name)
@@ -924,6 +945,11 @@ CREATE INDEX ASYNC IF NOT EXISTS
   exposed to clients.
 - `_storage_objects.metadata`: Custom user metadata
   passed via `x-metadata` header (base64 JSON).
+  Stored as `TEXT` (not `JSONB`) for DSQL
+  compatibility — DSQL supports JSON/JSONB only at
+  query runtime, not as a stored column type. Use
+  `metadata::jsonb` to cast when querying. On
+  standard PostgreSQL this works identically.
 - `UNIQUE(bucket_id, name)`: Prevents duplicate
   paths within a bucket. Upsert uses this
   constraint.
@@ -1263,6 +1289,23 @@ PostgreSQL (local or test instances).
 - Delete non-empty bucket returns 409
 - Empty bucket removes all objects
 
+**`test/integration/signed-urls.test.mjs`:**
+- Create signed download URL, access it, verify
+  redirect
+- Batch sign returns per-path URLs with errors
+  for missing objects
+- Expired signed URL returns error
+- Create signed upload URL, upload via token,
+  verify object exists
+- Signed upload with invalid token returns 401
+
+**`test/integration/move-copy.test.mjs`:**
+- Move object, verify old path gone, new path exists
+- Copy object, verify both paths exist
+- Move to existing destination returns 409
+- Move/copy across buckets (if destinationBucket
+  specified)
+
 **`test/integration/trigger.test.mjs`:**
 - S3 ObjectCreated event inserts metadata
 - S3 ObjectCreated for existing path upserts
@@ -1368,3 +1411,11 @@ PostgreSQL (local or test instances).
    which adds write load. For v1, return `null` for
    this field (matching Supabase's behavior for
    folders). Revisit if clients depend on it.
+
+6. **S3 event deduplication.** S3 event notifications
+   are at-least-once delivery and not strictly
+   ordered. The `ON CONFLICT ... DO UPDATE` approach
+   handles duplicate events for creates. The
+   `sequencer` field in the event record can detect
+   out-of-order events if needed. For v1, the upsert
+   approach should be sufficient.
